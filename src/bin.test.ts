@@ -67,6 +67,46 @@ describe('uigraph CLI', () => {
     })
   })
 
+  it('checks artifacts without registering the repository', async () => {
+    const result = await uigraph('check', root)
+    expect(result).toMatchObject({ code: 0, stderr: '' })
+    expect(result.stdout).toContain('Main: 1 table')
+    expect(result.stdout).toContain('The UIGraph artifacts are valid')
+    expect((await uigraph('status')).stdout).toContain(
+      'No repositories are registered.'
+    )
+  })
+
+  it('names every broken file a check finds', async () => {
+    const repository = await createRepo({
+      ...ORDERS_FILES,
+      '.uigraph/apis/openapi.yaml': 'paths: [not closed',
+      '.uigraph/diagrams/checkout/checkout.mmd': 'flowchart LR\n a--[[[> b (((',
+    })
+    const result = await uigraph('check', repository)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('apis[REST]')
+    expect(result.stderr).toContain('architectureDiagrams[Checkout flow]')
+  })
+
+  it('fails a check when no table of a SQL schema can be read', async () => {
+    const repository = await createRepo({
+      ...ORDERS_FILES,
+      '.uigraph/db/main.sql': 'CREATE TABEL orders (id INTEGER);',
+    })
+    const result = await uigraph('check', repository)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain('databases[Main]: no table could be read')
+    expect(result.stdout).not.toContain('artifacts are valid')
+  })
+
+  it('refuses to check a repository without artifacts', async () => {
+    const repository = await createRepo({ 'README.md': '# Shop' })
+    const result = await uigraph('check', repository)
+    expect(result.code).toBe(1)
+    expect(result.stderr).toContain(`${repository} has no UIGraph artifacts.`)
+  })
+
   it('registers valid artifacts with sync', async () => {
     const result = await uigraph('sync', root)
     expect(result.code).toBe(0)
