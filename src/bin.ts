@@ -137,7 +137,15 @@ function printSummary(db: ArtifactDb) {
   )
 }
 
-async function registerProject(root: string, port: number) {
+async function requireArtifacts(repository: string | undefined) {
+  const root = await resolveRepository(repository)
+  if (!(await pathExists(path.join(root, ROOT_CONFIG)))) {
+    throw new UsageError(`${root} has no UIGraph artifacts. ${GENERATE_HINT}`)
+  }
+  return root
+}
+
+async function loadValidArtifacts(root: string) {
   const { db, errors } = await loadArtifacts(root)
   if (errors.length > 0) {
     console.error(
@@ -145,9 +153,42 @@ async function registerProject(root: string, port: number) {
         `✖ The UIGraph artifacts are invalid:\n${errors.map((error) => `  • ${error}`).join('\n')}\n  Fix them, or ask your coding agent to fix them with the UIGraph skill.`
       )
     )
-    return false
+    return null
   }
   printSummary(db)
+  return db
+}
+
+// The SQL parser skips statements it cannot read instead of failing, so a
+// broken schema loads as one with tables missing. Refusing it in loadArtifacts
+// would hide whole repositories that the viewer shows today.
+function checkTables(db: ArtifactDb) {
+  let valid = true
+  for (const { serviceDb } of db.databases) {
+    if (serviceDb.noSQLSchema !== null) {
+      continue
+    }
+    const count = serviceDb.tables.length
+    if (count === 0) {
+      console.error(
+        pc.red(`✖ databases[${serviceDb.dbName}]: no table could be read`)
+      )
+      valid = false
+    } else {
+      console.log(
+        pc.dim(
+          `  ${serviceDb.dbName}: ${count} ${count === 1 ? 'table' : 'tables'}`
+        )
+      )
+    }
+  }
+  return valid
+}
+
+async function registerProject(root: string, port: number) {
+  if ((await loadValidArtifacts(root)) === null) {
+    return false
+  }
   return reportSync(root, await syncProject(root), port)
 }
 
@@ -480,7 +521,7 @@ const program = new Command()
   .showHelpAfterError('(run uigraph --help for usage)')
   .addHelpText(
     'after',
-    '\nA repository literally named "open", "sync", "start", "status", "stop",\n"restart" or "lens" can be passed as ./start.'
+    '\nA repository literally named "open", "sync", "check", "start", "status",\n"stop", "restart" or "lens" can be passed as ./start.'
   )
   .hook('preAction', () => {
     if (program.opts().debug === true) {
@@ -521,15 +562,26 @@ program
   .description('Show the artifacts of a repository in the viewer, then exit')
   .argument('[repository]', 'Repository path (default: current directory)')
   .action(async (repository) => {
-    const root = await resolveRepository(repository)
-    if (!(await pathExists(path.join(root, ROOT_CONFIG)))) {
-      throw new UsageError(`${root} has no UIGraph artifacts. ${GENERATE_HINT}`)
-    }
     const synced = await registerProject(
-      root,
+      await requireArtifacts(repository),
       parsePort(process.env.UIGRAPH_PORT ?? String(DEFAULT_PORT))
     )
     if (!synced) {
+      process.exitCode = 1
+    }
+  })
+
+program
+  .command('check')
+  .description(
+    'Check the artifacts of a repository without adding it to the viewer'
+  )
+  .argument('[repository]', 'Repository path (default: current directory)')
+  .action(async (repository) => {
+    const db = await loadValidArtifacts(await requireArtifacts(repository))
+    if (db !== null && checkTables(db)) {
+      console.log(pc.green('✔ The UIGraph artifacts are valid'))
+    } else {
       process.exitCode = 1
     }
   })

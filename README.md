@@ -150,6 +150,10 @@ Starts the viewer, adds the project's artifacts to it, and opens the browser. If
 
 Adds the project's existing artifacts to the viewer and exits. It does not start the viewer or generate anything. Use it to add a project that already has artifacts, for example from a script.
 
+### `uigraph check`
+
+Checks the project's artifacts and exits with code `1` when one is broken. It does not start the viewer or add the project to it, so it also suits a CI job.
+
 ### Viewer: `start`, `status`, `stop`, `restart`
 
 | Command           | Does                                                           |
