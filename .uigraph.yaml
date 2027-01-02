@@ -1,5 +1,8 @@
 version: 1
 
+# Shows this repository at https://hub.uigraph.app/uigraph-oss/uigraph
+hub: true
+
 service:
   name: UIGraph
   category: CLI
